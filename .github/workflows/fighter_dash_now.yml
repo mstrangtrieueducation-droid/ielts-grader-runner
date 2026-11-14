@@ -1,0 +1,43 @@
+name: Fighter reviews to dashboard now
+run-name: Fighter reviews → dash ${{ inputs.classes || 'all' }}
+# Writes the graded Fighter papers (in-class + KT) to each class store tab at once, outside the grading loop.
+# Read-only on the grading state (nothing is saved), so it can run beside the loop.
+on:
+  workflow_dispatch:
+    inputs:
+      classes:
+        description: "Comma-separated classes (e.g. FIGHTER 6,FIGHTER 7); empty = all"
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: fighter-dash-now
+  cancel-in-progress: false
+jobs:
+  push:
+    if: github.repository == 'mstrangtrieueducation-droid/ielts-grader-runner'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUNTIME_DIR: ${{ github.workspace }}/.runtime/writing
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install
+        run: |
+          python3 -m venv .venv && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/pip install --quiet -r writing/requirements.txt
+      - name: Restore encrypted state
+        env:
+          WRITING_BUNDLE_KEY: ${{ secrets.WRITING_BUNDLE_KEY }}
+        run: |
+          mkdir -p "$RUNTIME_DIR"
+          python writing/vault.py unpack writing/bundle.enc "$RUNTIME_DIR/bundle"
+          git fetch --depth 1 origin writing-state
+          git show origin/writing-state:state.enc > "$RUNTIME_DIR/state.enc"
+          python writing/vault.py unpack "$RUNTIME_DIR/state.enc" "$RUNTIME_DIR/state"
+      - name: Write reviews
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          CLASSES: ${{ inputs.classes }}
+        run: python writing/fighter_dash_now.py
