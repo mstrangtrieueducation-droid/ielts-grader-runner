@@ -28,6 +28,23 @@ def de_number(label, i, labels=None):
     return i + 1
 
 
+def kept_essays(essays, labels):
+    """[(de, form label, text)] of the essays this lesson asks for. With ONE kept prompt (Cô 14/11), a submission holding
+    a single typed essay is that prompt whatever the form column is called (the form question may have been renamed)."""
+    items = sorted((essays or {}).items())
+    out = [(de_number(l, i, labels), l, t) for i, (l, t) in enumerate(items)]
+    out = [x for x in out if str(x[0]) in labels]
+    if not out and len(labels) == 1 and len(items) == 1:
+        out = [(int(next(iter(labels))), items[0][0], items[0][1])]
+    return out
+
+
+def has_kept(a, s):
+    """True when the submission holds an essay this lesson asks for (the moved prompt alone is not graded)."""
+    meta = json.loads((BUNDLE / "packs" / a["essayPack"] / "meta.json").read_text(encoding="utf-8"))
+    return bool(kept_essays(s.get("essays"), meta["labels"]))
+
+
 def request(a, s):
     pack = BUNDLE / "packs" / a["essayPack"]
     meta = json.loads((pack / "meta.json").read_text(encoding="utf-8"))
@@ -40,10 +57,7 @@ def request(a, s):
     if content:
         content[-1] = {**content[-1], "cache_control": {"type": "ephemeral", "ttl": "1h"}}
     texts = []
-    for i, (label, txt) in enumerate(sorted(s.get("essays", {}).items())):
-        n = de_number(label, i, meta["labels"])
-        if str(n) not in meta["labels"]:   # only the essays this lesson asked for
-            continue
+    for n, label, txt in kept_essays(s.get("essays"), meta["labels"]):   # only the essays this lesson asked for
         texts.append(f"=== ĐỀ {n} ({meta['labels'].get(str(n), label)}) — bài em đánh máy, máy đếm {scans.words(txt)} từ ===\n{txt}")
     content.append({"type": "text", "text": f"Học sinh {s['student']} · lớp {s['className']}. Chấm và chữa các bài sau "
                                             f"(mỗi bài tối thiểu {meta['minWords']} từ). Số từ máy đếm ghi ở đầu mỗi bài là số chính xác: nếu nhắc đến số từ "
@@ -57,8 +71,7 @@ def request(a, s):
 def checks(a, s, res):
     import calculate_class_score as ccs
     meta = json.loads((BUNDLE / "packs" / a["essayPack"] / "meta.json").read_text(encoding="utf-8"))
-    by_de = {de_number(lbl, i, meta["labels"]): txt for i, (lbl, txt) in enumerate(sorted(s.get("essays", {}).items()))
-             if str(de_number(lbl, i, meta["labels"])) in meta["labels"]}
+    by_de = {n: txt for n, _, txt in kept_essays(s.get("essays"), meta["labels"])}
     for e in res.get("essays", []):
         txt = by_de.get(e["de"], "")
         qa = {"words": scans.words(txt), "revisionWords": scans.words(e.get("revisedText", ""))}

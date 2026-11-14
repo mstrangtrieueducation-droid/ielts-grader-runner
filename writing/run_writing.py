@@ -481,7 +481,8 @@ class Runner:
             step = "essay" if s["status"] == "essay_new" else "notebook"
             if step == "essay":
                 import essays
-                if not s.get("essays"):   # nothing typed: the notebook result alone is published
+                if not s.get("essays") or not essays.has_kept(self.assignment(s["assignment"]), s):
+                    # nothing typed (or only the prompt moved to the practice file): the notebook result alone is published
                     s["status"] = "graded"
                     continue
                 cid = h(k + step + s["sig"] + str(s.get("tries", 0)), 40)

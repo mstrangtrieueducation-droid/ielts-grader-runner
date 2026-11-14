@@ -182,8 +182,8 @@ def essay_records(cls, s, roster_name, a, grid=None, spreadsheet=""):
     meta = json.loads((BUNDLE / "packs" / a["essayPack"] / "meta.json").read_text(encoding="utf-8"))
     head_sha = sha((BUNDLE / "packs" / a["essayPack"] / "head.md").read_bytes())
     import essays as E
-    by_de = {E.de_number(lbl, i, meta["labels"]): txt for i, (lbl, txt) in enumerate(sorted(s.get("essays", {}).items()))
-             if str(E.de_number(lbl, i, meta["labels"])) in meta["labels"]}
+    kept = E.kept_essays(s.get("essays"), meta["labels"])
+    by_de = {n: txt for n, _, txt in kept}
     submitted = iso_vn(s.get("submittedAt", ""))
     published = s.get("correctedAt") or s.get("publishedAt") or utc_now()   # Cô 12/11: a corrected bài chữa wins
     task1 = meta.get("task", 1) == 1
@@ -211,7 +211,7 @@ def essay_records(cls, s, roster_name, a, grid=None, spreadsheet=""):
         detail = "\n\n".join(f"**{k} {c[x]['band']}** — {c[x]['reason'].strip()}\n**Để lên band cao hơn:** {c[x]['whyNotHigher'].strip()}"
                              for k, x in crit)
         paragraphs = [p.strip() for p in re.split(r"\n\s*\n", e["revisedText"].strip()) if p.strip()]
-        label = next((lbl for i, lbl in enumerate(sorted(s.get("essays", {}))) if E.de_number(lbl, i, meta["labels"]) == e["de"]), "")
+        label = next((lbl for n, lbl, _ in kept if n == e["de"]), "")
         src = essay_source(grid, cls, roster_name, label, a["formTab"], spreadsheet, a["code"], e["de"])
         if src:
             receipt, source_sha, submitted = src["receiptId"], src["sourceSha256"], src["submittedAt"]
