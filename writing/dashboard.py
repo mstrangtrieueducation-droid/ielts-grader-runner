@@ -30,6 +30,7 @@ FEEDBACK_HEADERS = ['receipt_id', 'student_key', 'class', 'assignment', 'task', 
                     'prompt_sha256', 'publication', 'result_json', 'published_at', 'result_sha256']
 WS = "\u0009-\u000d\u001c- \u0085   -     　"
 MANIFEST = STATE_DIR / "dashboard-assignments.json"
+RESTAMP = STATE_DIR / "dashboard-restamp.json"
 
 
 def sha(v):
@@ -352,6 +353,10 @@ class Dashboard:
             except Exception as e:
                 self.r.tick("dash_policy_failed")
                 print("dashboard policy:", cls, code, type(e).__name__, str(e)[:80])
+        try:   # Cô edited the lesson docs (14/11): every week's row, also rows the old system wrote, follows the doc
+            self.restamp_all(assignments)
+        except Exception as e:
+            self.r.tick(f"dash_restamp_failed_{type(e).__name__}")
         save_json(MANIFEST, manifest)
         try:   # Cô 13/11: the tracker cell says the result is back ("Đã trả N/N bài chữa"), in the class's usual format
             self.format_cells()
@@ -523,6 +528,43 @@ class Dashboard:
                 if sv and not any(str(x.get("fileId", "")).startswith("claude-pack-") for x in sv) and r[1] not in self.known_versions:
                     if not d.get("claudeRunner"):
                         self.known_versions[r[1]] = sv
+
+    def restamp_all(self, assignments):
+        """Hourly: each enabled notebook config row of every class gets its lesson doc's current modifiedTime, so a later
+        edit of a lesson doc never hides results already returned (nothing is regraded; only the version stamp moves)."""
+        last = load_json(RESTAMP, {}).get("at", "")
+        now = utc_now()
+        if last and last[:13] == now[:13]:
+            return
+        if not self.known_versions:
+            self.scan_configs()
+        moved = 0
+        for cls, sid in self.r.cfg["classes"].items():
+            try:
+                rows = self.table(sid, NB_CONFIG, NB_CONFIG_HEADERS, create=False)
+            except Exception:
+                continue
+            for i, r in enumerate(rows):
+                if not i or len(r) < 14 or r[13] != "TRUE":
+                    continue
+                try:
+                    d = json.loads(r[11])
+                except ValueError:
+                    continue
+                sv = d.get("sourceVersions") or []
+                ours = d.get("claudeRunner") or any(str(x.get("fileId", "")).startswith("claude-pack-") for x in sv)
+                fresh = self.source_versions(r[1]) if ours else self.refresh_versions(sv)
+                if not fresh or fresh == sv:
+                    continue
+                d["sourceVersions"] = fresh
+                raw = canonical(d)
+                r = list(r[:11]) + [raw, sha(raw), "TRUE"]
+                self.g.set_row(sid, f"'{NB_CONFIG}'!A{i + 1}:N{i + 1}", r)
+                rows[i] = r
+                moved += 1
+        if moved:
+            self.r.tick("dash_restamped", moved)
+        save_json(RESTAMP, {"at": now, "moved": moved})
 
     def config_for(self, cls, sid, a, n, pack_sha, ref_sha):
         """This class's notebook config row for the week (created if missing; our own rows kept current)."""
