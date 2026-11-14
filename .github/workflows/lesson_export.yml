@@ -1,0 +1,41 @@
+name: Lesson docs export (encrypted)
+run-name: Lesson docs export
+# Exports lesson Google Docs as text into an encrypted artifact, to rebuild barems after a lesson edit.
+on:
+  workflow_dispatch:
+    inputs:
+      docs:
+        description: "Comma-separated Google Doc IDs"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: lesson-export
+  cancel-in-progress: false
+jobs:
+  export:
+    if: github.repository == 'mstrangtrieueducation-droid/ielts-grader-runner'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OUT_DIR: ${{ github.workspace }}/.runtime/lesson-export
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install
+        run: |
+          python3 -m venv .venv && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/pip install --quiet -r writing/requirements.txt
+      - name: Export
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          DOC_IDS: ${{ inputs.docs }}
+        run: python writing/lesson_export.py
+      - name: Encrypt
+        env:
+          WRITING_BUNDLE_KEY: ${{ secrets.WRITING_BUNDLE_KEY }}
+        run: python writing/vault.py pack "$OUT_DIR" lesson-export.enc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lesson-export
+          path: lesson-export.enc
+          retention-days: 1
