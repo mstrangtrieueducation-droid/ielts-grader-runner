@@ -17,9 +17,15 @@ SCHEMA = scans.obj({"essays": scans.ARR(ESSAY), "doubts": scans.ARR(scans.S)})
 MODEL = "claude-sonnet-5-5"
 
 
-def de_number(label, i):
+def de_number(label, i, labels=None):
+    """The Đề of a form column. Cô 14/11: a lesson may keep ONE homework prompt and its form question may then lose the
+    words "Đề N" — a column without a number is that one kept prompt."""
     m = re.search(r"Đề\s*(\d+)", label)
-    return int(m.group(1)) if m else i + 1
+    if m:
+        return int(m.group(1))
+    if labels and len(labels) == 1:
+        return int(next(iter(labels)))
+    return i + 1
 
 
 def request(a, s):
@@ -35,7 +41,7 @@ def request(a, s):
         content[-1] = {**content[-1], "cache_control": {"type": "ephemeral", "ttl": "1h"}}
     texts = []
     for i, (label, txt) in enumerate(sorted(s.get("essays", {}).items())):
-        n = de_number(label, i)
+        n = de_number(label, i, meta["labels"])
         if str(n) not in meta["labels"]:   # only the essays this lesson asked for
             continue
         texts.append(f"=== ĐỀ {n} ({meta['labels'].get(str(n), label)}) — bài em đánh máy, máy đếm {scans.words(txt)} từ ===\n{txt}")
@@ -51,8 +57,8 @@ def request(a, s):
 def checks(a, s, res):
     import calculate_class_score as ccs
     meta = json.loads((BUNDLE / "packs" / a["essayPack"] / "meta.json").read_text(encoding="utf-8"))
-    by_de = {de_number(lbl, i): txt for i, (lbl, txt) in enumerate(sorted(s.get("essays", {}).items()))
-             if str(de_number(lbl, i)) in meta["labels"]}
+    by_de = {de_number(lbl, i, meta["labels"]): txt for i, (lbl, txt) in enumerate(sorted(s.get("essays", {}).items()))
+             if str(de_number(lbl, i, meta["labels"])) in meta["labels"]}
     for e in res.get("essays", []):
         txt = by_de.get(e["de"], "")
         qa = {"words": scans.words(txt), "revisionWords": scans.words(e.get("revisedText", ""))}

@@ -142,10 +142,14 @@ def pack_for(meta):
             return {"pack": "TEST-FIGHTER", "item": f"B{b:02d}", "mode": "khong-diem" if b <= 15 else "1-diem",
                     "schema": "fighter", "inclass": True}
         w = meta.get("week")
-        if not w or not (BUNDLE / "packs" / f"ESSAY-W{w:02d}" / "head.md").exists():
+        if not w:
             return None
-        task = json.loads((BUNDLE / "packs" / f"ESSAY-W{w:02d}" / "meta.json").read_text(encoding="utf-8")).get("task") or 2
-        return {"pack": f"ESSAY-W{w:02d}", "item": None, "mode": "ielts", "schema": "ielts", "tasks": [task], "inclass": True}
+        # the in-class prompt of the lesson ("Chữa bài viết trên lớp" in the Doc) when prepared, else the week's essay pack
+        name = next((n for n in (f"INCLASS-W{w:02d}", f"ESSAY-W{w:02d}") if (BUNDLE / "packs" / n / "head.md").exists()), None)
+        if not name:
+            return None
+        task = json.loads((BUNDLE / "packs" / name / "meta.json").read_text(encoding="utf-8")).get("task") or 2
+        return {"pack": name, "item": None, "mode": "ielts", "schema": "ielts", "tasks": [task], "inclass": True}
     if meta["kind"] != "test":
         return None
     if meta["cls"].startswith("FIGHTER"):
@@ -426,7 +430,9 @@ class Scans:
             return (f"Bài viết đoạn văn TRÊN LỚP — Buổi {b}. {mode}\n{src} Đề: đọc trên ảnh bài làm; nếu ảnh không có đề, "
                     f"dùng đề của buổi trong nguồn.\n{length}")
         if spec.get("inclass"):
-            return (f"Bài viết TRÊN LỚP (viết tay), cùng chủ đề {spec['pack'].replace('ESSAY-', 'bài ')} trong tài liệu. "
+            where = ("đề bài viết trên lớp ghi trong tài liệu" if spec["pack"].startswith("INCLASS-")
+                     else f"cùng chủ đề {spec['pack'].replace('ESSAY-', 'bài ')} trong tài liệu")
+            return (f"Bài viết TRÊN LỚP (viết tay), {where}. "
                     "Chấm như bài viết của tuần đó nhưng là bài viết tay trên lớp, không chấm phần vở. "
                     f"Chấm Task {spec['tasks'][0]} (một mục trong `tasks`). Nếu đề trên giấy khác đề trong tài liệu, chấm theo đề "
                     "trên giấy và ghi rõ ở `doubts`. Task 1 tối thiểu 150 từ, Task 2 tối thiểu 250 từ."
