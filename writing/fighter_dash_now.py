@@ -3,7 +3,9 @@ right now, without a grading cycle. Same rows as Scans.fighter_dash; rows are re
 again changes nothing. It does not save state: the next cycle simply writes the same rows once more."""
 import json
 import os
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -17,6 +19,12 @@ cfg = json.loads((runtime / "bundle" / "config.json").read_text(encoding="utf-8"
 scans = json.loads((runtime / "state" / "scans.json").read_text(encoding="utf-8"))
 only = {c.strip() for c in os.environ.get("CLASSES", "").split(",") if c.strip()}
 g = Google(json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"]))
+# Fighter trackers are found by name, as the grading loop does (discover_classes)
+for f in g.search("name contains 'THEO DÕI TOÀN DIỆN' and "
+                  "mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false"):
+    m = re.match(r"\s*(IELTS|FIGHTER)\s*(\d+)\s*_\s*THEO DÕI TOÀN DIỆN\s*$", unicodedata.normalize("NFC", f["name"]), re.I)
+    if m:
+        cfg["classes"].setdefault(f"{m.group(1).upper()} {int(m.group(2))}", f["id"])
 
 todo = {}
 seeds = runtime / "bundle" / "fighter-review-seed"
@@ -34,7 +42,10 @@ for rec in scans["files"].values():
             if r:
                 todo.setdefault(meta["cls"], []).append(r)
 for cls, reviews in sorted(todo.items()):
-    if cls not in cfg["classes"] or (only and cls not in only):
+    if only and cls not in only:
+        continue
+    if cls not in cfg["classes"]:
+        print(f"{cls}: no tracker found", flush=True)
         continue
     n = fr.publish(g, cfg["classes"][cls], reviews)
     print(f"{cls}: {n} reviews in the store")
