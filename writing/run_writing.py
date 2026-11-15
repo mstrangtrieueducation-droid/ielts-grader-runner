@@ -144,8 +144,9 @@ def save_json(p, data):
 
 # ---------------------------------------------------------------- tracker
 class Tracker:
-    def __init__(self, g, sheet_id, tab):
+    def __init__(self, g, sheet_id, tab, overrides=None):
         self.g, self.id, self.tab = g, sheet_id, tab
+        self.overrides = overrides or {}   # Cô's one-off deadline for one class's week: {"code": "dd/mm/yyyy"}
         self._hdr = None
         self._names = None
 
@@ -160,7 +161,8 @@ class Tracker:
         for i, v in enumerate(self.header()):
             if re.search(pat, str(v)):
                 m = re.search(r"Hạn:[^\n]*?(\d{2}/\d{2}/\d{4})", str(v))
-                deadline = parse_vn_time(m.group(1) + " 23:59:59") if m else None
+                day = self.overrides.get(code) or (m.group(1) if m else None)
+                deadline = parse_vn_time(day + " 23:59:59") if day else None
                 return col_letter(i), deadline
         return None, None
 
@@ -227,7 +229,8 @@ class Runner:
 
     def tracker(self, cls):
         if cls not in self.trackers:
-            self.trackers[cls] = Tracker(self.g, self.cfg["classes"][cls], self.cfg.get("trackerTab", "THEO DÕI TOÀN DIỆN"))
+            over = {k.split("|", 1)[1]: v for k, v in (self.cfg.get("deadlineOverride") or {}).items() if k.split("|", 1)[0] == cls}
+            self.trackers[cls] = Tracker(self.g, self.cfg["classes"][cls], self.cfg.get("trackerTab", "THEO DÕI TOÀN DIỆN"), over)
         return self.trackers[cls]
 
     # ---------------- discovery
