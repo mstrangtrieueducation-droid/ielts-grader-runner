@@ -27,7 +27,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def _check(url):
     p = urllib.parse.urlsplit(url)
     ok = (p.netloc == "sheets.googleapis.com" and p.path.startswith("/v4/spreadsheets/")) or (
-        p.netloc == "www.googleapis.com" and p.path.startswith("/drive/v3/files"))
+        p.netloc == "www.googleapis.com" and p.path.startswith("/drive/v3/files")) or (
+        p.netloc == "docs.googleapis.com" and p.path.startswith("/v1/documents/"))   # lesson Docs, read only
     if p.scheme != "https" or not ok:
         raise ValueError("GOOGLE_API_ROUTE_REJECTED")
 
@@ -80,6 +81,38 @@ class Google:
                 except Exception:
                     msg = ""
                 raise RuntimeError(f"GOOGLE_HTTP_{e.code} {msg}".strip()) from None
+
+    # ------------------------------------------------------------ docs
+    def doc_text(self, doc_id):
+        """A lesson Doc as plain text lines, every tab, in order (read with the Docs API: the lesson Docs are
+        download-restricted, so Drive export is refused)."""
+        d = self._req(f"https://docs.googleapis.com/v1/documents/{doc_id}?includeTabsContent=true")
+        lines = []
+
+        def para(p):
+            return "".join(e.get("textRun", {}).get("content", "") for e in p.get("elements", []))
+
+        def walk(content):
+            for el in content or []:
+                if "paragraph" in el:
+                    lines.extend(para(el["paragraph"]).split("\n"))
+                elif "table" in el:
+                    for row in el["table"].get("tableRows", []):
+                        for cell in row.get("tableCells", []):
+                            walk(cell.get("content"))
+                elif "tableOfContents" in el:
+                    walk(el["tableOfContents"].get("content"))
+
+        def tabs(ts):
+            for t in ts or []:
+                walk(t.get("documentTab", {}).get("body", {}).get("content"))
+                tabs(t.get("childTabs"))
+
+        if d.get("tabs"):
+            tabs(d["tabs"])
+        else:
+            walk(d.get("body", {}).get("content"))
+        return [x.strip() for x in lines if x.strip()]
 
     # ------------------------------------------------------------ sheets
     def values(self, sheet_id, rng):

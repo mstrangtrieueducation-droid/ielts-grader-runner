@@ -16,7 +16,7 @@ report = {}
 for doc in [d.strip() for d in os.environ["DOC_IDS"].split(",") if d.strip()]:
     try:
         m = g.meta(doc)
-        txt = g._req(f"https://www.googleapis.com/drive/v3/files/{doc}/export?mimeType=text%2Fplain", raw=True)
+        txt = "\n".join(g.doc_text(doc)).encode("utf-8")
         (out / f"{doc}.txt").write_bytes(txt)
         report[doc] = {"name": m.get("name"), "modifiedTime": m.get("modifiedTime"), "bytes": len(txt)}
     except Exception as e:  # no access or not a Doc: say so, keep going
