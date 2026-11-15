@@ -193,11 +193,28 @@ class Scans:
         self.r.tick("scan_" + k, n)
 
     # ------------------------------------------------------------ discovery
+    def fetch(self, fid):
+        """The PDF of a scan: from Drive, or from the bundle's scan inbox (papers Cô sends in the chat)."""
+        if fid.startswith("inbox:"):
+            return (BUNDLE / "scan-inbox" / fid[6:]).read_bytes()
+        return self.fetch(fid)
+
+    def inbox(self):
+        """Papers Cô sent as photos in the chat (Cô 15/11), put in the encrypted bundle as PDFs named like the Drive
+        scans; handled exactly like a file of the scan folder."""
+        box = BUNDLE / "scan-inbox"
+        out = []
+        for f in sorted(box.glob("*.pdf")) if box.exists() else []:
+            data = f.read_bytes()
+            out.append({"id": f"inbox:{f.name}", "name": f.name, "mimeType": "application/pdf",
+                        "modifiedTime": "9999-12-31T" + hashlib.md5(data).hexdigest(), "md5Checksum": hashlib.md5(data).hexdigest()})
+        return out
+
     def discover(self):
         folder = self.r.cfg.get("scanFolder")
         if not folder:
             return
-        for f in self.g.list_folder(folder):
+        for f in list(self.g.list_folder(folder)) + self.inbox():
             if f.get("mimeType") != "application/pdf":
                 continue
             old = self.st["files"].get(f["id"])
@@ -354,7 +371,7 @@ class Scans:
             if not groups:
                 continue
             try:
-                rq = self.build(fid, rec, self.g.download(fid), only=groups)
+                rq = self.build(fid, rec, self.fetch(fid), only=groups)
             except Exception:
                 self.tick("rename_error")
                 continue
@@ -378,7 +395,7 @@ class Scans:
             if not groups:
                 continue
             try:
-                rq = self.build(fid, rec, self.g.download(fid), only=groups)
+                rq = self.build(fid, rec, self.fetch(fid), only=groups)
             except Exception:
                 self.tick("rescue_error")
                 continue
@@ -403,7 +420,7 @@ class Scans:
                 tries[x["name"]] = tries.get(x["name"], 0) + 1
                 rec["students"].pop(k, None)
             try:
-                rq = self.build(fid, rec, self.g.download(fid), only=groups)
+                rq = self.build(fid, rec, self.fetch(fid), only=groups)
             except Exception:
                 for k, x in redo:
                     rec["students"][k] = x
@@ -460,7 +477,7 @@ class Scans:
         todo = [(fid, rec) for fid, rec in self.st["files"].items() if rec["status"] == "new" and not rec.get("baseline")]
         for fid, rec in todo[:limit_files or len(todo)]:
             try:
-                rq = self.build(fid, rec, self.g.download(fid))
+                rq = self.build(fid, rec, self.fetch(fid))
             except Exception as e:
                 rec.update(status="error", error=f"{type(e).__name__}"[:80])
                 self.tick("error")
@@ -867,6 +884,8 @@ class Scans:
                         continue
                     a1 = f"{col_letter(c)}{row}"
                     cur = tr.cell(a1)
+                    if cur.strip() and cur.strip() in self.own_texts(rec, s["name"]):
+                        cur = ""   # the machine's own result for this pupil and session, replaced by the 'bổ sung' paper
                     if cur.strip():
                         if cur.strip() != text.strip():
                             s.setdefault("skippedCells", []).append(a1)   # result already given there
@@ -880,6 +899,25 @@ class Scans:
                     self.tick("published")
                 else:
                     s["status"] = "held"
+
+    def own_texts(self, rec, name):
+        """Cell texts the machine gave this pupil for the same in-class session from another scan file (a later
+        'bổ sung' paper may replace them; anything Cô wrote is never touched)."""
+        meta = rec.get("meta") or {}
+        if meta.get("kind") != "inclass":
+            return set()
+        same = lambda m: all(m.get(k) == meta.get(k) for k in ("cls", "kind", "date", "week", "buoi", "task"))
+        out = set()
+        for other in self.st.get("files", {}).values():
+            if other is rec or not same(other.get("meta") or {}):
+                continue
+            for s in other.get("students", {}).values():
+                if s.get("name") == name and s.get("status") == "published" and s.get("result"):
+                    for t in [x.get("task") for x in s["result"].get("tasks") or []] or [None]:
+                        for lg in (False, True):
+                            out.add((self.cell_text(other, s["result"], t, legacy=lg) or "").strip())
+        out.discard("")
+        return out
 
     def review(self):
         out = []

@@ -417,7 +417,8 @@ def make_inclass(runner, scans_state, now=None):
     08:00–20:00, own mail. Returns [(class, title)]."""
     import scans as sc
     now = now or dt.datetime.now(VN)
-    if not (8 <= now.astimezone(VN).hour < 20):
+    asked = set(runner.cfg.get("zaloInclassRedo") or []) - set(runner.state.get("zaloRedoMade") or [])
+    if not (8 <= now.astimezone(VN).hour < 20) and not asked:   # a picture Cô asks for again comes when ready, any hour
         return []
     hold = runner.cfg.get("zaloInclassHold")   # hold: Cô checks a sample first; Cô 13/11: released class by class
     released = set(runner.cfg.get("zaloInclassRelease") or [])
@@ -438,6 +439,8 @@ def make_inclass(runner, scans_state, now=None):
         meta = rec.get("meta") or {}
         redo_key = f"{meta.get('cls')}|{meta.get('date')}"   # Cô 13/11: picture made again once its late papers are in
         redo = redo_key in (runner.cfg.get("zaloInclassRedo") or []) and redo_key not in runner.state.setdefault("zaloRedoMade", [])
+        if not (8 <= now.astimezone(VN).hour < 20) and not redo:
+            continue
         if (((f"scan|{skey}" in done or any(f"scan|{f}" in done for f, _ in files)) and not redo)
                 or any(r.get("status") not in ("graded", "teacher_done") for _, r in files)):
             continue   # Cô 11/11: every graded paper (in-class writing and paper tests) gets its picture
