@@ -493,18 +493,26 @@ class Runner:
             model = (self.cfg.get("escalationModel") or base) if s.get("tries", 0) >= MAX_TRIES - 1 else base
             try:
                 spec, _ = self.prepare(k, s, step)
+                if s.get("smallSide"):
+                    spec["maxSide"] = 900   # very large photo PDF: smaller pages so the request fits
                 try:
                     params, _ = cw.build_params(spec, model, 24000, 0)
                 except RuntimeError as e:
-                    if "TOO_LARGE" not in str(e) or s.get("sharp") != "yes":
+                    if "REQUEST_TOO_LARGE" in str(e) and not s.get("smallSide") and s.get("sharp") != "yes":
+                        s["smallSide"] = True
+                        spec["maxSide"] = 900
+                        params, _ = cw.build_params(spec, model, 24000, 0)
+                    elif "TOO_LARGE" not in str(e) or s.get("sharp") != "yes":
                         raise
-                    s["sharp"] = "done"          # too many pages for a sharp request: accept the readable result
-                    spec, _ = self.prepare(k, s, step)
-                    params, _ = cw.build_params(spec, model, 24000, 0)
+                    else:
+                        s["sharp"] = "done"          # too many pages for a sharp request: accept the readable result
+                        spec, _ = self.prepare(k, s, step)
+                        params, _ = cw.build_params(spec, model, 24000, 0)
                 if s.get("sharp") == "yes":
                     s["sharp"] = "done"
             except Exception as e:
-                s.update(status="error", error=f"prepare:{type(e).__name__}"[:120], errStep=step)
+                s.update(status="error", error=f"prepare:{type(e).__name__}"[:120], errStep=step,
+                         errMsg=str(e)[:200])   # the reason, so a stuck paper can be told apart (size, download, PDF)
                 self.tick("error")
                 continue
             cid = h(k + step + s["sig"], 40)
