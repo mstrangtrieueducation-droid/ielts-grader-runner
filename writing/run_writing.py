@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import claude_worker as cw  # noqa: E402
+import docsync  # noqa: E402
 
 VN = dt.timezone(dt.timedelta(hours=7))
 RUNTIME = Path(os.environ.get("RUNTIME_DIR", HERE.parent / ".runtime" / "writing"))
@@ -280,6 +281,10 @@ class Runner:
     def scan(self):
         subs = self.state.setdefault("subs", {})
         self.discover_classes()
+        try:   # Cô 15/11: barems follow the lesson Docs as they are now, for the whole programme
+            docsync.sync(self, BUNDLE / "packs", now().isoformat())
+        except Exception as e:
+            self.tick(f"docsync_failed_{type(e).__name__}")
         done = self.state.setdefault("resetDone", [])
         for code in self.cfg.get("resetGraded", []):   # pack corrected → unpublished results of that week are regraded once
             if code in done:
@@ -443,6 +448,8 @@ class Runner:
                "totalPages": pages, "submissionCount": len(sub["rows"])}
         (d / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
         head = (pack / "head.md").read_text(encoding="utf-8")
+        if step == "notebook":
+            head = docsync.head_for(self, a["code"], head)   # paragraphs Cô removed from the Doc are not asked for
         head = head.replace("{{CLASS}}", sub["className"]).replace("{{PACK}}", str(pack))
         listing = "\n".join(f"- {p}" for p in paths)
         many = f" (gộp {len(sub['rows'])} lượt nộp, xem cả hai)" if len(sub["rows"]) > 1 else ""

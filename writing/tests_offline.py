@@ -92,3 +92,28 @@ class Dup(G):
     def values(s, sid, rng): return [[]] * 6 + [["AN"], ["AN"]] if "B1:B200" in rng else G.values(s, sid, rng)
 assert rw.Tracker(Dup(), "x", "t").row_of("AN") is None
 print("writing offline tests OK")
+
+
+def _test_docsync():
+    import docsync
+    lesson = {"requiredSections": [
+        {"sectionId": "A", "title": "a", "requiredSourceItems": [
+            {"sourceItemId": "L1-DOC1-P0001", "kind": "source_text", "expectedContent": "Kept heading"},
+            {"sourceItemId": "L1-DOC1-P0002", "kind": "source_text", "expectedContent": "→ 2 đối tượng"},
+            {"sourceItemId": "L1-DOC1-P0003", "kind": "source_text",
+             "expectedContent": "The given chart illustrates how much money was spent on books in four countries."}]},
+        {"sectionId": "B", "title": "b", "requiredSourceItems": [
+            {"sourceItemId": "L1-DOC1-P0004", "kind": "source_text", "expectedContent": "→ world forest nhiều nhất"},
+            {"sourceItemId": "L1-DOC1-P0005", "kind": "source_text", "expectedContent": "→ 2 đối tượng"}]},
+        {"sectionId": "C", "title": "c"}]}
+    head = "x\n## PROMPT CHUẨN BUỔI 1\n# Các phần lớn\n" + json.dumps(lesson, ensure_ascii=False) + "\nend"
+    doc = ["Kept heading", "→ 2 đối tượng", "The given chart illustrates how much money was spent on books",
+           "in four countries."]
+    gone, total = docsync.gone_items(head, doc)
+    assert total == 5 and gone == ["L1-DOC1-P0004", "L1-DOC1-P0005"], gone
+    out = docsync.apply(head, gone)
+    assert "luôn coi là đủ" in out and "P0004" not in out and "Bài giảng Cô đã sửa" in out
+
+
+_test_docsync()
+print("docsync tests OK")

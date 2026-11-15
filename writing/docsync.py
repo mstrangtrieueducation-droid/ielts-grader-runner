@@ -11,14 +11,15 @@ changed since the last look, the Doc is read (Docs API) and aligned with the pac
 - anything else is "gone" and is dropped from the barem when the next notebook is prepared.
 
 Only removal is automatic: a barem never asks for more than the pack did. If an alignment says more than half of a
-pack is gone (a different Doc, a moved tab), nothing is applied and the week is reported for a look.
+pack is gone (a wrong Doc, an empty read), nothing is applied and the week is reported for a look; a lesson Cô
+rewrote (W23/W24 on 14/11 lost about 60% of their old paragraphs) is applied like any other edit.
 """
 import hashlib
 import json
 import re
 import unicodedata
 
-SUSPICIOUS = 0.5
+SUSPICIOUS = 0.9   # more than this gone = most likely a wrong Doc or an empty read, not an edit
 PARA = re.compile(r"-DOC\d+-P\d+$")
 
 
@@ -47,7 +48,7 @@ def doc_ids(head):
 def gone_items(head, lines):
     """sourceItemIds of the pack's Doc paragraphs that the Doc (given as its text lines) no longer has."""
     lesson, _, _ = lesson_of(head)
-    items = [it for s in lesson["requiredSections"] for it in s["requiredSourceItems"]
+    items = [it for s in lesson["requiredSections"] for it in s.get("requiredSourceItems") or []
              if it.get("kind") == "source_text" and PARA.search(it.get("sourceItemId", ""))]
     A = [norm(it["expectedContent"]) for it in items]
     B = [norm(x) for x in lines]
@@ -89,6 +90,8 @@ def apply(head, gone):
     lesson, a, b = lesson_of(head)
     emptied = []
     for s in lesson["requiredSections"]:
+        if "requiredSourceItems" not in s:
+            continue
         keep = [it for it in s["requiredSourceItems"] if it.get("sourceItemId") not in gone]
         if not keep and s["requiredSourceItems"]:
             emptied.append(s["sectionId"])
