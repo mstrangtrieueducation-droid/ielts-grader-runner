@@ -287,6 +287,11 @@ def make(runner, now=None):
             pupils, crit = collect(runner, cls, code, deadline)
             if not pupils:
                 continue
+            if key not in force and not any(p["sub"] != "none" for p in pupils):
+                # nobody handed anything in: almost surely a wrong deadline on the tracker (Cô 15/11: IELTS 48 learns
+                # Buổi 17 today but its W17 column said due 13/11) — never a picture of a whole class "Chưa nộp"
+                runner.tick("zalo_skip_nobody")
+                continue
             nb_only = a.get("mode") == "notebook_only"   # weeks with only the lecture notebook, no essay
             title = ("Vở chép bài giảng " if nb_only else "Bài viết ") + code.rsplit("-", 1)[-1]
             import zalo_draw   # Cô 11/11: quality + charts, per-pupil band shown, no class-wide notes
@@ -301,8 +306,14 @@ def make(runner, now=None):
             runner.tick("zalo_picture")
     if made:
         import report
-        for i, item in enumerate(made):   # Cô 11/11: one mail per class, so all its pages save in one go
-            report.zalo_mail(runner, [item], now, i)
+        # Cô 11/11: one mail per class, so all its pages save in one go. Cô's mail script attaches every unsent
+        # picture of the class to the mail naming that class, so a class's pictures must share ONE mail (15/11: F6/F7
+        # KT mails came one per test and only the first carried pictures).
+        by_cls = {}
+        for c, t in made:
+            by_cls.setdefault(c, []).append((c, t))
+        for i, items in enumerate(by_cls.values()):
+            report.zalo_mail(runner, items, now, i)
     return made
 
 
@@ -535,6 +546,12 @@ def make_inclass(runner, scans_state, now=None):
         runner.tick("zalo_picture_inclass")
     if made:
         import report
-        for i, item in enumerate(made):   # Cô 11/11: one mail per class, so all its pages save in one go
-            report.zalo_mail(runner, [item], now, i)
+        # Cô 11/11: one mail per class, so all its pages save in one go. Cô's mail script attaches every unsent
+        # picture of the class to the mail naming that class, so a class's pictures must share ONE mail (15/11: F6/F7
+        # KT mails came one per test and only the first carried pictures).
+        by_cls = {}
+        for c, t in made:
+            by_cls.setdefault(c, []).append((c, t))
+        for i, items in enumerate(by_cls.values()):
+            report.zalo_mail(runner, items, now, i)
     return made
