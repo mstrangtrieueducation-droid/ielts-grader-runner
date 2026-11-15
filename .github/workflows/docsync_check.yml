@@ -1,0 +1,28 @@
+name: Barem vs lesson Docs (dry run)
+run-name: Barem vs lesson Docs (dry run)
+# Prints, for each notebook pack, the Doc paragraphs the barem would stop asking for. Read-only, saves nothing.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'mstrangtrieueducation-droid/ielts-grader-runner'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUNTIME_DIR: ${{ github.workspace }}/.runtime/writing
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install
+        run: |
+          python3 -m venv .venv && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/pip install --quiet -r writing/requirements.txt
+      - name: Restore bundle
+        env:
+          WRITING_BUNDLE_KEY: ${{ secrets.WRITING_BUNDLE_KEY }}
+        run: python writing/vault.py unpack writing/bundle.enc "$RUNTIME_DIR/bundle"
+      - name: Check
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: python writing/docsync_check.py

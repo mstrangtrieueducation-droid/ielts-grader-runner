@@ -1,0 +1,146 @@
+"""Notebook barems follow the lesson Doc as it is now (Cô 15/11: "làm một loạt toàn bộ chương trình, đừng vá tay").
+
+Every notebook pack lists the paragraphs of its lesson Doc it asks the pupil to copy (items "…-DOCn-Pxxxx").
+When Cô edits a Doc, the paragraphs she removed must stop being asked for. Once an hour, for each pack whose Doc
+changed since the last look, the Doc is read (Docs API) and aligned with the pack:
+
+- items are matched to Doc lines in order (longest common subsequence on normalised text), so a short line such
+  as "→ 2 đối tượng" only counts when it sits where it belongs, not because the same words appear elsewhere;
+- a longer item that is not matched line for line still counts when its text (or most of its 4-word runs) is in
+  the Doc, so re-wrapped or lightly edited paragraphs are kept;
+- anything else is "gone" and is dropped from the barem when the next notebook is prepared.
+
+Only removal is automatic: a barem never asks for more than the pack did. If an alignment says more than half of a
+pack is gone (a different Doc, a moved tab), nothing is applied and the week is reported for a look.
+"""
+import hashlib
+import json
+import re
+import unicodedata
+
+SUSPICIOUS = 0.5
+PARA = re.compile(r"-DOC\d+-P\d+$")
+
+
+def norm(s):
+    s = unicodedata.normalize("NFC", s or "").lower()
+    return "".join(c for c in s if c.isalnum())
+
+
+def grams(s, n=4):
+    w = re.findall(r"\w+", unicodedata.normalize("NFC", s or "").lower())
+    return {" ".join(w[i:i + n]) for i in range(max(0, len(w) - n + 1))}
+
+
+def lesson_of(head):
+    i = head.index("# Các phần lớn")
+    j = head.index("{", i)
+    d, end = json.JSONDecoder().raw_decode(head[j:])
+    return d, j, j + end
+
+
+def doc_ids(head):
+    ids = re.findall(r"document/d/([A-Za-z0-9_-]{25,})", head)
+    return max(set(ids), key=ids.count) if ids else None
+
+
+def gone_items(head, lines):
+    """sourceItemIds of the pack's Doc paragraphs that the Doc (given as its text lines) no longer has."""
+    lesson, _, _ = lesson_of(head)
+    items = [it for s in lesson["requiredSections"] for it in s["requiredSourceItems"]
+             if it.get("kind") == "source_text" and PARA.search(it.get("sourceItemId", ""))]
+    A = [norm(it["expectedContent"]) for it in items]
+    B = [norm(x) for x in lines]
+    n, m = len(A), len(B)
+    dp = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            dp[i][j] = dp[i + 1][j + 1] + 1 if A[i] and A[i] == B[j] else max(dp[i + 1][j], dp[i][j + 1])
+    matched, i, j = set(), 0, 0
+    while i < n and j < m:
+        if A[i] and A[i] == B[j]:
+            matched.add(i); i += 1; j += 1
+        elif dp[i + 1][j] >= dp[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    joined = "".join(B)
+    doc_grams = grams("\n".join(lines))
+    gone = []
+    for k, it in enumerate(items):
+        if k in matched or not A[k]:
+            continue
+        if len(A[k]) >= 25:
+            if A[k] in joined:
+                continue
+            g = grams(it["expectedContent"])
+            if g and len(g & doc_grams) / len(g) >= 0.7:
+                continue
+        gone.append(it["sourceItemId"])
+    return gone, len(items)
+
+
+def apply(head, gone):
+    """The pack head without the gone items; a section left empty stays (its id is part of the answer schema) and
+    is marked as nothing to check."""
+    if not gone:
+        return head
+    gone = set(gone)
+    lesson, a, b = lesson_of(head)
+    emptied = []
+    for s in lesson["requiredSections"]:
+        keep = [it for it in s["requiredSourceItems"] if it.get("sourceItemId") not in gone]
+        if not keep and s["requiredSourceItems"]:
+            emptied.append(s["sectionId"])
+            s["title"] = s["title"] + " — KHÔNG CÒN TRONG BÀI GIẢNG HIỆN HÀNH: luôn coi là đủ"
+        s["requiredSourceItems"] = keep
+    note = ("\n## Bài giảng Cô đã sửa (máy đối chiếu tự động với tài liệu hiện hành)\n"
+            f"- {len(gone)} đoạn của nguồn cũ không còn trong tài liệu nên đã bỏ khỏi danh sách bên dưới: KHÔNG đòi, "
+            "vở thiếu những đoạn đó KHÔNG bị tính là thiếu.\n")
+    if emptied:
+        note += f"- Các phần {', '.join(emptied)} không còn nội dung phải chép: ghi là đủ.\n"
+    body = head[:a] + json.dumps(lesson, ensure_ascii=False, indent=2) + head[b:]
+    k = body.find("## PROMPT CHUẨN BUỔI")
+    return body[:k] + note + "\n" + body[k:] if k >= 0 else note + body
+
+
+def sync(runner, packs_dir, now_iso):
+    """Hourly: re-align every notebook pack whose lesson Doc changed. State: runner.state["docSync"][code]."""
+    st = runner.state.setdefault("docSync", {})
+    last = runner.state.get("docSyncAt", "")
+    if last[:13] == now_iso[:13]:
+        return
+    runner.state["docSyncAt"] = now_iso
+    for a in runner.cfg["assignments"]:
+        if not a.get("pack") or a.get("enabled") is False:
+            continue
+        head_p = packs_dir / a["pack"] / "head.md"
+        if not head_p.exists():
+            continue
+        head = head_p.read_text(encoding="utf-8")
+        doc = doc_ids(head)
+        if not doc:
+            continue
+        rec = st.get(a["code"], {})
+        try:
+            mod = runner.g.meta(doc).get("modifiedTime", "")
+        except Exception:
+            runner.tick("docsync_meta_failed")
+            continue
+        packsig = hashlib.sha256(head.encode()).hexdigest()[:12]
+        if rec.get("modified") == mod and rec.get("doc") == doc and rec.get("pack") == packsig:
+            continue
+        try:
+            gone, total = gone_items(head, runner.g.doc_text(doc))
+        except Exception as e:
+            runner.tick(f"docsync_read_failed_{type(e).__name__}")
+            continue
+        bad = bool(total) and len(gone) / total > SUSPICIOUS
+        st[a["code"]] = {"doc": doc, "modified": mod, "pack": packsig, "total": total,
+                         "gone": [] if bad else gone, "suspicious": len(gone) if bad else 0, "at": now_iso}
+        runner.tick("docsync_suspicious" if bad else "docsync_aligned")
+
+
+def head_for(runner, code, head):
+    rec = (runner.state.get("docSync") or {}).get(code) or {}
+    return apply(head, rec.get("gone") or [])
