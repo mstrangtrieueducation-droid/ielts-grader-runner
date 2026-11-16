@@ -68,7 +68,7 @@ def homework_zone(doc):
     return zone
 
 
-def gone_items(head, doc):
+def gone_items(head, doc, prompt_words=()):
     """(sourceItemIds the barem must stop asking for, number of Doc paragraphs in the pack).
     doc: the Doc as [("tab", t) | ("text", line) | ("img", id)] (plain text lines are accepted too).
     Gone = paragraphs no longer in the Doc, plus whatever of the pack sits in the lesson's homework section."""
@@ -79,7 +79,8 @@ def gone_items(head, doc):
     lines = [doc[i][1] for i in pos]
     hw_imgs = {v for i, (k, v) in enumerate(doc) if k == "img" and i in zone}
     other_imgs = {v for i, (k, v) in enumerate(doc) if k == "img" and i not in zone}
-    hw_words = {w for i in zone if doc[i][0] == "text" for w in re.findall(r"[a-zà-ỹ]{5,}", doc[i][1].lower())} - COMMON
+    hw_words = {w for i in zone if doc[i][0] == "text" for w in re.findall(r"[a-zà-ỹ]{5,}", doc[i][1].lower())}
+    hw_words = (hw_words | {w.lower() for w in prompt_words}) - COMMON
     lesson, _, _ = lesson_of(head)
     items = [it for s in lesson["requiredSections"] for it in s.get("requiredSourceItems") or []
              if it.get("kind") == "source_text" and PARA.search(it.get("sourceItemId", ""))]
@@ -120,10 +121,11 @@ def gone_items(head, doc):
                 continue
             if ids & hw_imgs and not ids & other_imgs:
                 gone.append(it["sourceItemId"])
-            elif ids and not ids & (hw_imgs | other_imgs) and hw_words:
+            elif ids and not ids & (hw_imgs | other_imgs) and hw_words:   # words of the zone and of the week's prompts
                 # the picture was replaced in the Doc: it is the homework prompt's when its words are the prompt's
                 words = {w for w in re.findall(r"[a-zà-ỹ]{5,}", it.get("expectedContent", "").lower())} - COMMON
-                if len(words & hw_words) >= 2:
+                if len(words & hw_words) >= 2 or (prompt_words and len(words & {w.lower() for w in prompt_words}) >= 1
+                                                   and len(words & hw_words) >= 2):
                     gone.append(it["sourceItemId"])
     return list(dict.fromkeys(gone)), len(items)
 
@@ -181,7 +183,7 @@ def sync(runner, packs_dir, now_iso):
         if rec.get("modified") == mod and rec.get("doc") == doc and rec.get("pack") == packsig:
             continue
         try:
-            gone, total = gone_items(head, runner.g.doc_items(doc))
+            gone, total = gone_items(head, runner.g.doc_items(doc), prompt_words(packs_dir, a))
         except Exception as e:
             runner.tick(f"docsync_read_failed_{type(e).__name__}")
             continue
@@ -195,6 +197,15 @@ RULE_HW = ("\n## Bài tập về nhà không chép vào vở (Cô chốt 16/11)\
            "- Vở chép bài giảng chỉ gồm nội dung bài học của buổi. Phần BÀI TẬP VỀ NHÀ (đề bài, biểu đồ/bảng/bản đồ của đề, "
            "hướng dẫn làm bài) là đề cho bài viết đánh máy nộp qua form: KHÔNG bắt chép, KHÔNG bắt vẽ; vở không có phần này "
            "KHÔNG bị tính là thiếu. Đề về nhà chỉ được vẽ và chép khi buổi sau chữa (phần CHỮA BÀI TẬP VỀ NHÀ vẫn phải chép).\n")
+
+
+def prompt_words(packs_dir, a):
+    """Words naming the week's homework prompt(s), from its essay pack labels ("Đề 2 · Endangered plant species")."""
+    p = packs_dir / (a.get("essayPack") or "-") / "meta.json"
+    if not p.exists():
+        return ()
+    labels = json.loads(p.read_text(encoding="utf-8")).get("labels") or {}
+    return tuple(w for v in labels.values() for w in re.findall(r"[A-Za-zÀ-ỹ]{5,}", v.split("·")[-1]))
 
 
 def head_for(runner, code, head):

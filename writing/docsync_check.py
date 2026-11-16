@@ -23,7 +23,7 @@ for a in cfg["assignments"]:
         print(a["code"], "no-doc")
         continue
     try:
-        gone, total = docsync.gone_items(head, g.doc_items(doc))
+        gone, total = docsync.gone_items(head, g.doc_items(doc), docsync.prompt_words(bundle / "packs", a))
     except Exception as e:
         print(a["code"], "error", str(e)[:80])
         continue
