@@ -19,6 +19,7 @@ import json
 import re
 import unicodedata
 
+LOGIC = "2026-11-16 homework"   # change to re-align every pack after a change of this file
 SUSPICIOUS = 0.9   # more than this gone = most likely a wrong Doc or an empty read, not an edit
 PARA = re.compile(r"-DOC\d+-P\d+$")
 
@@ -45,8 +46,36 @@ def doc_ids(head):
     return max(set(ids), key=ids.count) if ids else None
 
 
-def gone_items(head, lines):
-    """sourceItemIds of the pack's Doc paragraphs that the Doc (given as its text lines) no longer has."""
+HOMEWORK = re.compile(r"^\s*(\d+\s*[.)]\s*)?(bài tập về nhà|btvn)\s*[:.]?\s*$", re.I)
+
+
+def homework_zone(doc):
+    """Indexes of the Doc entries that belong to a lesson's own homework section: from a heading "BÀI TẬP VỀ NHÀ"
+    (not "CHỮA BÀI TẬP VỀ NHÀ") to the end of its tab. Cô 16/11: the notebook copies the lesson only; the homework
+    prompt is for the typed essay on the form, and is drawn and copied when it is corrected next lesson."""
+    zone, inside = set(), False
+    for i, (kind, val) in enumerate(doc):
+        if kind == "tab":
+            inside = False
+            continue
+        if kind == "text" and HOMEWORK.match(val):
+            inside = True
+        if inside:
+            zone.add(i)
+    return zone
+
+
+def gone_items(head, doc):
+    """(sourceItemIds the barem must stop asking for, number of Doc paragraphs in the pack).
+    doc: the Doc as [("tab", t) | ("text", line) | ("img", id)] (plain text lines are accepted too).
+    Gone = paragraphs no longer in the Doc, plus whatever of the pack sits in the lesson's homework section."""
+    if doc and isinstance(doc[0], str):
+        doc = [("text", x) for x in doc]
+    zone = homework_zone(doc)
+    pos = [i for i, (k, _) in enumerate(doc) if k == "text"]
+    lines = [doc[i][1] for i in pos]
+    hw_imgs = {v for i, (k, v) in enumerate(doc) if k == "img" and i in zone}
+    other_imgs = {v for i, (k, v) in enumerate(doc) if k == "img" and i not in zone}
     lesson, _, _ = lesson_of(head)
     items = [it for s in lesson["requiredSections"] for it in s.get("requiredSourceItems") or []
              if it.get("kind") == "source_text" and PARA.search(it.get("sourceItemId", ""))]
@@ -58,9 +87,10 @@ def gone_items(head, lines):
         for j in range(m - 1, -1, -1):
             dp[i][j] = dp[i + 1][j + 1] + 1 if A[i] and A[i] == B[j] else max(dp[i + 1][j], dp[i][j + 1])
     matched, i, j = set(), 0, 0
+    where = {}
     while i < n and j < m:
         if A[i] and A[i] == B[j]:
-            matched.add(i); i += 1; j += 1
+            matched.add(i); where[i] = pos[j]; i += 1; j += 1
         elif dp[i + 1][j] >= dp[i][j + 1]:
             i += 1
         else:
@@ -78,7 +108,13 @@ def gone_items(head, lines):
             if g and len(g & doc_grams) / len(g) >= 0.7:
                 continue
         gone.append(it["sourceItemId"])
-    return gone, len(items)
+    gone += [items[k]["sourceItemId"] for k, at in where.items() if at in zone]
+    for s in lesson["requiredSections"]:   # the homework prompt's picture
+        for it in s.get("requiredSourceItems") or []:
+            ids = set(re.findall(r"kix\.[A-Za-z0-9]+", it.get("sourceLocator") or ""))
+            if it.get("kind") != "source_text" and ids & hw_imgs and not ids & other_imgs:
+                gone.append(it["sourceItemId"])
+    return list(dict.fromkeys(gone)), len(items)
 
 
 def apply(head, gone):
@@ -130,11 +166,11 @@ def sync(runner, packs_dir, now_iso):
         except Exception:
             runner.tick("docsync_meta_failed")
             continue
-        packsig = hashlib.sha256(head.encode()).hexdigest()[:12]
+        packsig = hashlib.sha256((LOGIC + head).encode()).hexdigest()[:12]
         if rec.get("modified") == mod and rec.get("doc") == doc and rec.get("pack") == packsig:
             continue
         try:
-            gone, total = gone_items(head, runner.g.doc_text(doc))
+            gone, total = gone_items(head, runner.g.doc_items(doc))
         except Exception as e:
             runner.tick(f"docsync_read_failed_{type(e).__name__}")
             continue
@@ -144,6 +180,14 @@ def sync(runner, packs_dir, now_iso):
         runner.tick("docsync_suspicious" if bad else "docsync_aligned")
 
 
+RULE_HW = ("\n## Bài tập về nhà không chép vào vở (Cô chốt 16/11)\n"
+           "- Vở chép bài giảng chỉ gồm nội dung bài học của buổi. Phần BÀI TẬP VỀ NHÀ (đề bài, biểu đồ/bảng/bản đồ của đề, "
+           "hướng dẫn làm bài) là đề cho bài viết đánh máy nộp qua form: KHÔNG bắt chép, KHÔNG bắt vẽ; vở không có phần này "
+           "KHÔNG bị tính là thiếu. Đề về nhà chỉ được vẽ và chép khi buổi sau chữa (phần CHỮA BÀI TẬP VỀ NHÀ vẫn phải chép).\n")
+
+
 def head_for(runner, code, head):
     rec = (runner.state.get("docSync") or {}).get(code) or {}
-    return apply(head, rec.get("gone") or [])
+    out = apply(head, rec.get("gone") or [])
+    k = out.find("## PROMPT CHUẨN BUỔI")
+    return out[:k] + RULE_HW + "\n" + out[k:] if k >= 0 else RULE_HW + out

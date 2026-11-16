@@ -83,19 +83,29 @@ class Google:
                 raise RuntimeError(f"GOOGLE_HTTP_{e.code} {msg}".strip()) from None
 
     # ------------------------------------------------------------ docs
-    def doc_text(self, doc_id):
-        """A lesson Doc as plain text lines, every tab, in order (read with the Docs API: the lesson Docs are
-        download-restricted, so Drive export is refused)."""
+    def doc_items(self, doc_id):
+        """A lesson Doc in reading order, every tab: [("tab", title) | ("text", line) | ("img", inlineObjectId)].
+        Read with the Docs API: the lesson Docs are download-restricted, so Drive export is refused."""
         d = self._req(f"https://docs.googleapis.com/v1/documents/{doc_id}?includeTabsContent=true")
-        lines = []
+        out = []
 
         def para(p):
-            return "".join(e.get("textRun", {}).get("content", "") for e in p.get("elements", []))
+            buf = ""
+            for e in p.get("elements", []):
+                if "inlineObjectElement" in e:
+                    out.extend(("text", x.strip()) for x in buf.split("\n") if x.strip())
+                    buf = ""
+                    out.append(("img", e["inlineObjectElement"].get("inlineObjectId", "")))
+                else:
+                    buf += e.get("textRun", {}).get("content", "")
+            out.extend(("text", x.strip()) for x in buf.split("\n") if x.strip())
+            for pid in p.get("positionedObjectIds") or []:
+                out.append(("img", pid))
 
         def walk(content):
             for el in content or []:
                 if "paragraph" in el:
-                    lines.extend(para(el["paragraph"]).split("\n"))
+                    para(el["paragraph"])
                 elif "table" in el:
                     for row in el["table"].get("tableRows", []):
                         for cell in row.get("tableCells", []):
@@ -105,14 +115,19 @@ class Google:
 
         def tabs(ts):
             for t in ts or []:
+                out.append(("tab", t.get("tabProperties", {}).get("title", "")))
                 walk(t.get("documentTab", {}).get("body", {}).get("content"))
                 tabs(t.get("childTabs"))
 
         if d.get("tabs"):
             tabs(d["tabs"])
         else:
+            out.append(("tab", ""))
             walk(d.get("body", {}).get("content"))
-        return [x.strip() for x in lines if x.strip()]
+        return out
+
+    def doc_text(self, doc_id):
+        return [v for k, v in self.doc_items(doc_id) if k == "text"]
 
     # ------------------------------------------------------------ sheets
     def values(self, sheet_id, rng):

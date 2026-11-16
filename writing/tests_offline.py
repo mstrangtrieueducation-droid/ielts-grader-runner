@@ -117,3 +117,23 @@ def _test_docsync():
 
 _test_docsync()
 print("docsync tests OK")
+
+
+def _test_docsync_homework():
+    import docsync
+    lesson = {"requiredSections": [{"sectionId": "A", "title": "a", "requiredSourceItems": [
+        {"sourceItemId": "L1-DOC1-P0001", "kind": "source_text", "expectedContent": "Lesson line one"},
+        {"sourceItemId": "L1-DOC1-P0002", "kind": "source_text", "expectedContent": "The charts below show rain."},
+        {"sourceItemId": "L1-DOC1-FIG1-CONTENT", "kind": "semantic_figure", "sourceLocator": "kix.aaa",
+         "expectedContent": "lesson chart"},
+        {"sourceItemId": "L1-DOC1-FIG2-CONTENT", "kind": "semantic_figure", "sourceLocator": "kix.bbb",
+         "expectedContent": "homework chart"}]}]}
+    head = "## PROMPT CHUẨN BUỔI 1\n# Các phần lớn\n" + json.dumps(lesson, ensure_ascii=False)
+    doc = [("tab", "t"), ("text", "Lesson line one"), ("img", "kix.aaa"), ("text", "CHỮA BÀI TẬP VỀ NHÀ"),
+           ("text", "4. BÀI TẬP VỀ NHÀ"), ("text", "The charts below show rain."), ("img", "kix.bbb"), ("tab", "u")]
+    gone, total = docsync.gone_items(head, doc)
+    assert gone == ["L1-DOC1-P0002", "L1-DOC1-FIG2-CONTENT"], gone
+
+
+_test_docsync_homework()
+print("docsync homework tests OK")
