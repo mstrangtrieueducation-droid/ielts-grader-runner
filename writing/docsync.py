@@ -46,6 +46,9 @@ def doc_ids(head):
     return max(set(ids), key=ids.count) if ids else None
 
 
+COMMON = {"chart", "charts", "below", "shows", "graph", "table", "information", "about", "between", "years",
+          "percentage", "proportion", "number", "amount", "summarise", "summarize", "features", "report", "comparisons",
+          "relevant", "write", "least", "words", "select", "making", "where", "which", "their", "there", "these"}
 HOMEWORK = re.compile(r"^\s*(\d+\s*[.)]\s*)?(bài tập về nhà|btvn)\s*[:.]?\s*$", re.I)
 
 
@@ -76,6 +79,7 @@ def gone_items(head, doc):
     lines = [doc[i][1] for i in pos]
     hw_imgs = {v for i, (k, v) in enumerate(doc) if k == "img" and i in zone}
     other_imgs = {v for i, (k, v) in enumerate(doc) if k == "img" and i not in zone}
+    hw_words = {w for i in zone if doc[i][0] == "text" for w in re.findall(r"[a-zà-ỹ]{5,}", doc[i][1].lower())} - COMMON
     lesson, _, _ = lesson_of(head)
     items = [it for s in lesson["requiredSections"] for it in s.get("requiredSourceItems") or []
              if it.get("kind") == "source_text" and PARA.search(it.get("sourceItemId", ""))]
@@ -112,8 +116,15 @@ def gone_items(head, doc):
     for s in lesson["requiredSections"]:   # the homework prompt's picture
         for it in s.get("requiredSourceItems") or []:
             ids = set(re.findall(r"kix\.[A-Za-z0-9]+", it.get("sourceLocator") or ""))
-            if it.get("kind") != "source_text" and ids & hw_imgs and not ids & other_imgs:
+            if it.get("kind") == "source_text":
+                continue
+            if ids & hw_imgs and not ids & other_imgs:
                 gone.append(it["sourceItemId"])
+            elif ids and not ids & (hw_imgs | other_imgs) and hw_words:
+                # the picture was replaced in the Doc: it is the homework prompt's when its words are the prompt's
+                words = {w for w in re.findall(r"[a-zà-ỹ]{5,}", it.get("expectedContent", "").lower())} - COMMON
+                if len(words & hw_words) >= 2:
+                    gone.append(it["sourceItemId"])
     return list(dict.fromkeys(gone)), len(items)
 
 
