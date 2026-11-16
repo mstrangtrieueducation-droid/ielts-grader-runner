@@ -29,3 +29,22 @@ for a in cfg["assignments"]:
         continue
     flag = " SUSPICIOUS" if total and len(gone) / total > docsync.SUSPICIOUS else ""
     print(a["code"], f"{len(gone)}/{total}{flag}", " ".join(x.split("-")[-1] for x in gone))
+
+# figures: where each pack picture sits in the Doc (homework section / lesson / not found)
+for a in cfg["assignments"]:
+    p = bundle / "packs" / (a.get("pack") or "-") / "head.md"
+    if not p.exists() or a["code"][-3:] not in ("W07", "W08", "W09", "W13", "W14", "W15", "W16", "W17", "W18", "W19"):
+        continue
+    head = p.read_text(encoding="utf-8")
+    doc = g.doc_items(docsync.doc_ids(head))
+    zone = docsync.homework_zone(doc)
+    imgs = {v: (i in zone) for i, (k, v) in enumerate(doc) if k == "img"}
+    heads = [v[:30] for k, v in doc if k == "text" and ("BÀI TẬP" in v.upper() or "BÀI VIẾT" in v.upper()) and len(v) < 60]
+    lesson, _, _ = docsync.lesson_of(head)
+    figs = []
+    for s in lesson["requiredSections"]:
+        for it in s.get("requiredSourceItems") or []:
+            if it.get("kind") != "source_text":
+                ids = __import__("re").findall(r"kix\.[A-Za-z0-9]+", it.get("sourceLocator") or "")
+                figs.append(it["sourceItemId"].split("-")[2] + ":" + "".join("H" if imgs.get(x) else ("L" if x in imgs else "-") for x in ids))
+    print("FIG", a["code"], len(imgs), "imgs;", " ".join(figs), "| heads:", " / ".join(heads))
