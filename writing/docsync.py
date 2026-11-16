@@ -160,9 +160,10 @@ def sync(runner, packs_dir, now_iso):
     """Hourly: re-align every notebook pack whose lesson Doc changed. State: runner.state["docSync"][code]."""
     st = runner.state.setdefault("docSync", {})
     last = runner.state.get("docSyncAt", "")
-    if last[:13] == now_iso[:13]:
+    if last[:13] == now_iso[:13] and runner.state.get("docSyncLogic") == LOGIC:
         return
     runner.state["docSyncAt"] = now_iso
+    runner.state["docSyncLogic"] = LOGIC
     for a in runner.cfg["assignments"]:
         if not a.get("pack") or a.get("enabled") is False:
             continue

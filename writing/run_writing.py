@@ -294,11 +294,12 @@ class Runner:
                     s.update(status="new", verdict=None, comment=None, tries=0)
                     self.tick("reset_for_new_pack")
             done.append(code)
-        for key in self.cfg.get("resetKeys", []):   # our own failure (not a resubmission): grade that work properly once
+        for entry in self.cfg.get("resetKeys", []):   # our own failure (not a resubmission): grade that work properly once
+            key = entry.split("#")[0]   # "key#2": the same work graded again after a second fix
             sub = subs.get(key)
-            if sub and key not in done:
+            if sub and entry not in done:
                 sub.update(status="new", tries=0, fallback=None, verdict=None)
-                done.append(key)
+                done.append(entry)
                 self.tick("reset_after_system_fix")
         for a in self.cfg["assignments"]:
             if not a.get("enabled", True):  # every week stays open: late work must still get its notebook check
